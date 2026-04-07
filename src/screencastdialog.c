@@ -33,6 +33,7 @@ struct _ScreenCastDialog
   GtkWidget *screen_cast_widget;
 
   gboolean multiple;
+  gboolean auto_accepted;
 };
 
 enum
@@ -85,7 +86,15 @@ on_has_selection_changed (ScreenCastWidget *screen_cast_widget,
                           ScreenCastDialog *dialog)
 {
   if (has_selection)
-    gtk_widget_set_sensitive (dialog->accept_button, TRUE);
+    {
+      gtk_widget_set_sensitive (dialog->accept_button, TRUE);
+      if (!dialog->auto_accepted &&
+          screen_cast_widget_get_niri_auto_selected (screen_cast_widget))
+        {
+          dialog->auto_accepted = TRUE;
+          on_button_clicked_cb (dialog->accept_button, dialog);
+        }
+    }
   else
     gtk_widget_set_sensitive (dialog->accept_button, FALSE);
 }
@@ -138,6 +147,8 @@ static void
 screen_cast_dialog_init (ScreenCastDialog *dialog)
 {
   gtk_widget_init_template (GTK_WIDGET (dialog));
+
+  dialog->auto_accepted = FALSE;
 
   g_signal_connect (dialog->screen_cast_widget, "has-selection-changed",
                     G_CALLBACK (on_has_selection_changed), dialog);

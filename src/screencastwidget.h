@@ -44,3 +44,5 @@ void screen_cast_widget_set_persist_mode (ScreenCastWidget *screen_cast_widget,
 
 ScreenCastPersistMode
 screen_cast_widget_get_persist_mode (ScreenCastWidget *screen_cast_widget);
+
+gboolean screen_cast_widget_get_niri_auto_selected (ScreenCastWidget *screen_cast_widget);

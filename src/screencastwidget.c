@@ -67,6 +67,8 @@ struct _ScreenCastWidget
   ScreenCastSourceTypes  source_types;
 
   GtkCssProvider        *colors_provider;
+
+  gboolean               niri_auto_selected;
 };
 
 static GQuark quark_monitor_widget_data;
@@ -219,6 +221,28 @@ should_show_window (ShellWindow *window,
   return FALSE;
 }
 
+static gboolean
+is_niri_dynamic_cast_target (ShellWindow *window)
+{
+  const char *app_id = shell_window_get_app_id (window);
+  const char *title = shell_window_get_title (window);
+  g_autofree char *app_id_normalized = NULL;
+
+  if (!app_id)
+    app_id = "";
+  if (!title)
+    title = "";
+
+  app_id_normalized = g_strdup (app_id);
+  if (g_str_has_suffix (app_id_normalized, ".desktop"))
+    app_id_normalized[strlen (app_id_normalized) - strlen (".desktop")] = '\0';
+
+  if (g_strcmp0 (app_id_normalized, "rs.bxt.niri") != 0)
+    return FALSE;
+
+  return g_strcmp0 (title, "niri Dynamic Cast Target") == 0;
+}
+
 static void
 auto_select_singular_monitor (ScreenCastWidget *self)
 {
@@ -361,11 +385,13 @@ untoggle_button (GtkToggleButton *button, GtkFixed *monitor_container)
 static void
 reset_selection (ScreenCastWidget *self)
 {
+  self->niri_auto_selected = FALSE;
 
   foreach_widget_child (self->monitor_container, (GFunc) untoggle_button, self->monitor_container);
   foreach_widget_child (self->window_list, (GFunc) unselect_row, self);
 
   auto_select_singular_monitor (self);
+  auto_select_niri_dynamic_cast_target (self);
 }
 
 static void
@@ -417,6 +443,43 @@ get_selected_windows (ScreenCastWidget *widget)
 }
 
 static gboolean
+auto_select_niri_dynamic_cast_target (ScreenCastWidget *self)
+{
+  g_autolist(ShellWindow) selected_windows = NULL;
+
+  if (!self->source_types.window)
+    return FALSE;
+
+  selected_windows = get_selected_windows (self);
+  if (selected_windows)
+    return FALSE;
+
+  for (unsigned int i = 0; i < g_list_model_get_n_items (self->filter_model); i++)
+    {
+      g_autoptr(ShellWindow) window = g_list_model_get_item (self->filter_model, i);
+      GtkListBoxRow *row;
+
+      if (!is_niri_dynamic_cast_target (window))
+        continue;
+
+      foreach_widget_child (self->monitor_container, (GFunc) untoggle_button, self->monitor_container);
+
+      if (!self->allow_multiple)
+        foreach_widget_child (self->window_list, (GFunc) unselect_row, self);
+
+      row = gtk_list_box_get_row_at_index (GTK_LIST_BOX (self->window_list), i);
+      if (row)
+        {
+          set_row_is_selected (self, row, TRUE);
+          self->niri_auto_selected = TRUE;
+          return TRUE;
+        }
+    }
+
+  return FALSE;
+}
+
+static gboolean
 emit_selection_change_in_idle_cb (ScreenCastWidget *widget)
 {
   g_autoptr(GList) selected_monitor_buttons = NULL;
@@ -428,6 +491,7 @@ emit_selection_change_in_idle_cb (ScreenCastWidget *widget)
                  !!selected_monitor_buttons || !!selected_windows);
 
   widget->selection_changed_timeout_id = 0;
+  widget->niri_auto_selected = FALSE;
   return G_SOURCE_REMOVE;
 }
 
@@ -599,6 +663,10 @@ screen_cast_widget_init (ScreenCastWidget *widget)
                             "items-changed",
                             G_CALLBACK (schedule_selection_change),
                             widget);
+  g_signal_connect_swapped (widget->filter_model,
+                            "items-changed",
+                            G_CALLBACK (auto_select_niri_dynamic_cast_target),
+                            widget);
   g_object_connect (widget->window_list,
                     "swapped-signal::row-activated", G_CALLBACK (on_row_activated), widget,
                     NULL);
@@ -683,6 +751,8 @@ screen_cast_widget_set_source_types (ScreenCastWidget     *screen_cast_widget,
 
   if (monitors_visible)
     update_monitor_container (screen_cast_widget);
+
+  auto_select_niri_dynamic_cast_target (screen_cast_widget);
 }
 
 GPtrArray *
@@ -760,4 +830,25 @@ screen_cast_widget_get_persist_mode (ScreenCastWidget *screen_cast_widget)
     return SCREEN_CAST_PERSIST_MODE_NONE;
 
   return screen_cast_widget->persist_mode;
+}
+
+gboolean
+screen_cast_widget_get_niri_auto_selected (ScreenCastWidget *screen_cast_widget)
+{
+  g_autolist(ShellWindow) selected_windows = NULL;
+  GList *l;
+
+  if (!screen_cast_widget->niri_auto_selected)
+    return FALSE;
+
+  selected_windows = get_selected_windows (screen_cast_widget);
+  for (l = selected_windows; l; l = l->next)
+    {
+      ShellWindow *window = l->data;
+
+      if (is_niri_dynamic_cast_target (window))
+        return TRUE;
+    }
+
+  return FALSE;
 }
